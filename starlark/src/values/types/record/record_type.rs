@@ -58,6 +58,8 @@ use crate::util::ArcStr;
 use crate::values::Freeze;
 use crate::values::FreezeResult;
 use crate::values::Freezer;
+use crate::values::FrozenHeapName;
+use crate::values::OwnedFrozen;
 use crate::values::StarlarkType;
 use crate::values::StarlarkTypeExpr;
 use crate::values::StarlarkValue;
@@ -206,6 +208,27 @@ impl<'v> Freeze<'v> for RecordType<'v> {
     }
 }
 
+impl<'v> FrozenRecordType<'v> {
+    /// Creates a new `FrozenRecordType`.
+    pub fn new(name: &str, fields: SmallMap<String, Field<'v>>, id: TypeInstanceId) -> Self {
+        let prototype = Self::make_parameter_spec_prototype(name, &fields);
+        Self {
+            id,
+            fields,
+            ty_record_data: RecordVariantFrozen {
+                ty: Some(Arc::new(TyRecordData {
+                    name_value: OwnedFrozen::build(FrozenHeapName::user("record"), |heap| {
+                        heap.alloc_str(name)
+                    }),
+                    ty_record: Ty::any(),
+                    ty_record_type: Ty::any(),
+                    parameter_spec_prototype: prototype,
+                })),
+            },
+        }
+    }
+}
+
 impl<'v, V: RecordVariant> RecordTypeGen<'v, V> {
     /// Returns the number of fields in the record type.
     pub fn len(&self) -> usize {
@@ -274,7 +297,9 @@ impl<'v, V: RecordVariant> RecordTypeGen<'v, V> {
         )?);
 
         Ok(Arc::new(TyRecordData {
-            name: name.to_owned(),
+            name_value: OwnedFrozen::build(FrozenHeapName::user("record"), |heap| {
+                heap.alloc_str(name)
+            }),
             ty_record,
             ty_record_type,
             parameter_spec_prototype: Self::make_parameter_spec_prototype(name, fields),
@@ -474,9 +499,7 @@ impl<'v> StarlarkType<'v> for RecordTypeView<'v> {
 
     #[starlark(attribute)]
     fn r#type(this: RecordTypeView<'v>) -> starlark::Result<&'v str> {
-        Ok(this
-            .ty_record_data()
-            .map_or(Record::TYPE, |s| s.name.as_str()))
+        Ok(this.ty_record_data().map_or(Record::TYPE, |s| s.name()))
     }
 }
 
